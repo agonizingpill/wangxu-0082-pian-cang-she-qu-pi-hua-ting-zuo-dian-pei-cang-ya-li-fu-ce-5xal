@@ -1,7 +1,7 @@
 """Manage separate physical trial evidence and a uniquely occupied loan."""
 from pydantic import BaseModel
 from core.errors import DomainError
-from domain import pressure_review, seat_inventory as inv, static_maps
+from domain import pressure_review, reference_withdrawal as withdrawal, seat_inventory as inv, static_maps
 
 
 class LoanInput(BaseModel):
@@ -14,6 +14,9 @@ class ReturnInput(BaseModel):
 
 def signature(conn,row,data,actor):
     code=row["code"]
+    # 停签闸门：撤回影响未解除前，签垫一律拒绝并报出缘由。行锁已由路由
+    # 的 inv.load(lock=True) 持有，与撤回扫描的配案行锁串行化。
+    withdrawal.ensure_sign_allowed(conn,code)
     evidence=static_maps.tests(conn,code)
     scores=pressure_review.scores(conn,code)
     if len(evidence)!=2 or len(scores)!=2 or any(

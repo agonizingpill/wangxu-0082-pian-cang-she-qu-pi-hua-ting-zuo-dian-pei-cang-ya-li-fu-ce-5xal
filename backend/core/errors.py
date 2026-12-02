@@ -1,17 +1,25 @@
 from fastapi import Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from psycopg.errors import ForeignKeyViolation, UniqueViolation
 
 
 class DomainError(Exception):
-    def __init__(self, status: int, detail: str):
+    def __init__(self, status: int, detail: str, *, code: str | None = None, details: dict | None = None):
         super().__init__(detail)
         self.status = status
         self.detail = detail
+        self.code = code
+        self.details = details
 
 
 async def domain_error(_request: Request, exc: DomainError):
-    return JSONResponse(status_code=exc.status, content={"detail": exc.detail})
+    content: dict = {"detail": exc.detail}
+    if exc.code is not None:
+        content["code"] = exc.code
+    if exc.details is not None:
+        content["details"] = exc.details
+    return JSONResponse(status_code=exc.status, content=jsonable_encoder(content))
 
 
 async def write_conflict(_request: Request, exc: Exception):

@@ -20,4 +20,17 @@ curl http://127.0.0.1:18661/health
 
 每状态 24 组六点校准图。先按各状态历史标准化，再学习低维核坐标和带正则的重建，用标准化 RMSE 及训练误差 Q90 确定阈值。实体卡要求实际留证独立于模型。
 
+## 台架参考撤回与配案停签
+
+台架参考曲线录错时，主管可按参考编号撤回（软撤回，不删历史行）：`POST /references/{ref}/withdraw`（或 `DELETE /references/{ref}`、`POST /references/withdraw`，body `{"ref":"...","reason":"..."}`）。撤回幂等，重复提交返回 `retried:true` 且不重复派重算。
+
+- 每次判分在 `pressure_fits.used_refs` 记下实际入选的参考编号；新判分与重算只取未撤回参考。
+- 撤回按参考的艇型 profile 扫描全部同艇型配案：
+  - **未借且用过该参考**：配案置停签（`fitting_sign_holds`），`POST /fittings/{code}/loan` 返回 409 `SIGN_SUSPENDED` 并带缘由；自动派一个 `recompute_after_withdrawal` 任务，空载、带载都用未撤回参考重算，两态判分与溯源校验通过后才解除停签。普通旧判分任务（含迟到落地的旧判分）不清停签。
+  - **同艇型未借旧案查不准用过哪些参考**（有判分但无编号溯源，或旧判分任务尚在排队）：同样停签并重算。
+  - **已借配案**（有借单，含归还）：保留原判 `pressure_fits` 与借单 `pad_loans` 不动，在 `fitting_reference_notes` 注明被撤回的参考（用过/未能核实），不派重算。
+- 撤回与签垫并发时以配案行锁串行化：签垫事务先提交就算已借，撤回只补标注；撤回先提交则签垫被拒。
+- `GET /fittings/{code}` 返回 `signing`（`state` 为 `suspended`/`borrowed_affected`/`loaned`/`normal`，含 `reason`、`message`、`withdrawn_refs`、`hold`、`annotations`），即配案接口报出停签或受影响缘由。`GET /references` 带撤回状态，`GET /reference-withdrawals` 为撤回台账。
+- 重算任务按配案去重（`jobs.dedup_key` 部分唯一索引）；任务失败后可用 `POST /fittings/{code}/recompute` 手动补派。
+
 五服务为 Python 3.11/FastAPI、PostgreSQL、Redis、worker、Nginx。代码见 `backend/domain`，约束见 `backend/migrations`，种子 `backend/scripts/seed_demo.py`。状态与角色见 `001_core.sql`、`020_static_fittings.sql`、`static_maps.py`。本地安装依赖并配置数据库、Redis 和 JWT，在 `backend` 运行 `uvicorn main:app` 与 `python -m core.queue_worker`。许可证见 [LICENSE](LICENSE)。
